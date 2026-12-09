@@ -25,6 +25,12 @@ public class ModNetworking {
                 .decoder(SyncResolvePacket::decode)
                 .consumerMainThread(SyncResolvePacket::handle)
                 .add();
+
+        CHANNEL.messageBuilder(ToggleVigorPacket.class, packetId++, NetworkDirection.PLAY_TO_SERVER)
+                .encoder(ToggleVigorPacket::encode)
+                .decoder(ToggleVigorPacket::decode)
+                .consumerMainThread(ToggleVigorPacket::handle)
+                .add();
     }
 
     public static <MSG> void sendToPlayer(MSG message, ServerPlayer player) {

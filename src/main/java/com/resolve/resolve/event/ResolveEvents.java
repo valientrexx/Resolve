@@ -1,22 +1,28 @@
 package com.resolve.resolve.event;
 
 import com.resolve.resolve.ResolveMod;
+import com.resolve.resolve.attribute.ModAttributeManager;
 import com.resolve.resolve.capability.PlayerResolveData;
 import com.resolve.resolve.capability.PlayerResolveProvider;
 import com.resolve.resolve.network.ModNetworking;
 import com.resolve.resolve.network.SyncResolvePacket;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.DamageTypeTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
+import org.jetbrains.annotations.Nullable;
 
 @Mod.EventBusSubscriber(modid = ResolveMod.MOD_ID)
 public class ResolveEvents {
@@ -81,13 +87,16 @@ public class ResolveEvents {
         if (event.phase != TickEvent.Phase.END || !(event.player instanceof ServerPlayer serverPlayer)) {
             return;
         }
+        if (!serverPlayer.isAlive()) {
+            return;
+        }
 
         serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(data -> {
-            data.tickCombat();
             float healthRatio = serverPlayer.getMaxHealth() > 0.0F
                     ? serverPlayer.getHealth() / serverPlayer.getMaxHealth()
                     : 1.0F;
-            data.regenerate(healthRatio);
+            data.tick(healthRatio);
+            ModAttributeManager.syncPlayerModifiers(serverPlayer, data);
 
             if (data.consumeDirty()) {
                 ModNetworking.sendToPlayer(new SyncResolvePacket(data), serverPlayer);
@@ -95,24 +104,55 @@ public class ResolveEvents {
         });
     }
 
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public static void onLivingDeath(LivingDeathEvent event) {
+        if (event.getEntity() instanceof ServerPlayer serverPlayer) {
+            serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(data -> {
+                data.onDeath();
+                syncToClient(serverPlayer);
+            });
+        }
+    }
+
     @SubscribeEvent
     public static void onLivingHurt(LivingHurtEvent event) {
         LivingEntity target = event.getEntity();
         Entity attacker = event.getSource().getEntity();
 
-        if (target instanceof ServerPlayer serverPlayer && attacker instanceof LivingEntity && attacker != serverPlayer) {
-            serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(PlayerResolveData::triggerCombat);
-        }
-
-        if (attacker instanceof ServerPlayer serverPlayer && target != serverPlayer && !target.isInvulnerable()) {
-            if (target instanceof Enemy || target.getLastHurtByMob() != null) {
+        if (target instanceof ServerPlayer serverPlayer) {
+            if (isHostileToPlayer(attacker, serverPlayer)) {
                 serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(PlayerResolveData::triggerCombat);
             }
+            if (event.getAmount() > 0.0F && !event.getSource().is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
+                double reduction = ModAttributeManager.getEffectiveDamageReduction(serverPlayer);
+                if (reduction > 0.0) {
+                    event.setAmount(event.getAmount() * (float) (1.0 - reduction));
+                }
+            }
         }
+
+        if (attacker instanceof ServerPlayer serverPlayer
+                && target != serverPlayer
+                && event.getAmount() > 0.0F
+                && !target.isInvulnerableTo(event.getSource())
+                && isHostileToPlayer(target, serverPlayer)) {
+            serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(PlayerResolveData::triggerCombat);
+        }
+    }
+
+    private static boolean isHostileToPlayer(@Nullable Entity entity, ServerPlayer player) {
+        if (entity == null || entity == player) {
+            return false;
+        }
+        if (entity instanceof Enemy) {
+            return true;
+        }
+        return entity instanceof Mob mob && mob.getTarget() == player;
     }
 
     public static void syncToClient(ServerPlayer player) {
         player.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(data -> {
+            ModAttributeManager.syncPlayerModifiers(player, data);
             data.consumeDirty();
             ModNetworking.sendToPlayer(new SyncResolvePacket(data), player);
         });

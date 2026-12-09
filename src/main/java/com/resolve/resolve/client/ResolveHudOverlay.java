@@ -50,12 +50,12 @@ public class ResolveHudOverlay {
         guiGraphics.fill(x, y, x + BAR_WIDTH, y + BAR_HEIGHT, COLOR_BG);
 
         if (max > 0.0) {
-            int effectiveWidth = (int) Math.round((effectiveMax / max) * BAR_WIDTH);
-            int fillWidth = (int) Math.round((current / max) * BAR_WIDTH);
+            int effectiveWidth = Math.max(0, Math.min(BAR_WIDTH, (int) Math.round((effectiveMax / max) * BAR_WIDTH)));
+            int fillWidth = Math.max(0, Math.min(effectiveWidth, (int) Math.round((current / max) * BAR_WIDTH)));
 
             if (fillWidth > 0) {
                 int fillColor = inCombat ? COLOR_FILL_COMBAT : COLOR_FILL_NORMAL;
-                guiGraphics.fill(x, y, x + Math.min(fillWidth, BAR_WIDTH), y + BAR_HEIGHT, fillColor);
+                guiGraphics.fill(x, y, x + fillWidth, y + BAR_HEIGHT, fillColor);
             }
 
             if (effectiveWidth < BAR_WIDTH) {
@@ -66,6 +66,9 @@ public class ResolveHudOverlay {
         String label = String.format("Resolve: %d / %d", (int) Math.floor(current), (int) Math.floor(effectiveMax));
         if (inCombat) {
             label = label + " [Combat]";
+        }
+        if (ClientResolveState.isVigorActive()) {
+            label = label + " [Vigor]";
         }
         guiGraphics.drawString(mc.font, label, x, y - 11, COLOR_TEXT, true);
     }

@@ -1,4 +1,5 @@
 {
+  "attribute.name.resolve.damage_reduction": "Damage Reduction",
   "key.categories.resolve": "Resolve",
   "key.resolve.toggle_vigor": "Toggle Vigor",
   "key.resolve.toggle_impact": "Toggle / Cycle Impact",

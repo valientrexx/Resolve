@@ -2,7 +2,6 @@ package com.resolve.resolve.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
-import com.resolve.resolve.capability.PlayerResolveData;
 import com.resolve.resolve.capability.PlayerResolveProvider;
 import com.resolve.resolve.event.ResolveEvents;
 import net.minecraft.commands.CommandSourceStack;
@@ -19,11 +18,12 @@ public class ResolveCommand {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             player.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(data -> {
                                 ctx.getSource().sendSuccess(() -> Component.literal(String.format(
-                                        "Resolve: %.1f / %.1f (Effective Max: %.1f, In Combat: %s, Growth: %.1f / %.1f)",
+                                        "Resolve: %.1f / %.1f (Effective Max: %.1f, In Combat: %s, Vigor: %s, Growth: %.1f / %.1f)",
                                         data.getCurrentResolve(),
                                         data.getMaxResolve(),
                                         data.getEffectiveMaxResolve(),
                                         data.isInCombat(),
+                                        data.isVigorActive() ? "ON" : "OFF",
                                         data.getGrowthProgress(),
                                         data.getGrowthCostForNextPoint()
                                 )), false);
@@ -58,9 +58,7 @@ public class ResolveCommand {
                                     return 1;
                                 })))
                 .then(Commands.literal("setmax")
-                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(
-                                        PlayerResolveData.STARTING_MAX_RESOLVE,
-                                        PlayerResolveData.HARD_MAX_RESOLVE))
+                        .then(Commands.argument("amount", DoubleArgumentType.doubleArg(1.0))
                                 .executes(ctx -> {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                                     double amount = DoubleArgumentType.getDouble(ctx, "amount");

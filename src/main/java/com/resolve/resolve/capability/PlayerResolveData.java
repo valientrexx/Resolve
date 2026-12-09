@@ -1,30 +1,28 @@
 package com.resolve.resolve.capability;
 
+import com.resolve.resolve.config.ResolveConfig;
 import net.minecraft.nbt.CompoundTag;
 
 public class PlayerResolveData {
-    public static final double STARTING_MAX_RESOLVE = 100.0;
-    public static final double HARD_MAX_RESOLVE = 1000.0;
-    public static final double PASSIVE_REGEN_PER_TICK = 0.05;
-    public static final double COMBAT_REGEN_PER_TICK = 0.15;
-    public static final double LOW_HEALTH_BONUS_PER_TICK = 0.05;
-    public static final float LOW_HEALTH_THRESHOLD = 0.35F;
-    public static final double OUT_OF_COMBAT_GROWTH_MULTIPLIER = 0.25;
-    public static final int COMBAT_TIMEOUT_TICKS = 200;
-
-    private double currentResolve = STARTING_MAX_RESOLVE;
-    private double maxResolve = STARTING_MAX_RESOLVE;
+    private double currentResolve;
+    private double maxResolve;
     private double lockedResolve = 0.0;
     private double growthProgress = 0.0;
     private int inCombatTicks = 0;
 
     private boolean vigorActive = false;
+    private boolean vigorFlickerLocked = false;
     private boolean conduitActive = false;
     private boolean ascendancyActive = false;
     private boolean graveyardActive = false;
     private boolean innerWorldActive = false;
 
     private boolean dirty = true;
+
+    public PlayerResolveData() {
+        this.maxResolve = ResolveConfig.getStartingMaxResolve();
+        this.currentResolve = this.maxResolve;
+    }
 
     public double getCurrentResolve() {
         return currentResolve;
@@ -34,6 +32,7 @@ public class PlayerResolveData {
         double clamped = Math.max(0.0, Math.min(currentResolve, getEffectiveMaxResolve()));
         if (Math.abs(this.currentResolve - clamped) > 1.0E-6) {
             this.currentResolve = clamped;
+            updateVigorFlickerLock();
             this.dirty = true;
         }
     }
@@ -43,10 +42,16 @@ public class PlayerResolveData {
     }
 
     public void setMaxResolve(double maxResolve) {
-        double clamped = Math.max(STARTING_MAX_RESOLVE, Math.min(maxResolve, HARD_MAX_RESOLVE));
+        double startingMax = ResolveConfig.getStartingMaxResolve();
+        double hardMax = ResolveConfig.getHardMaxResolve();
+        double clamped = Math.max(startingMax, Math.min(maxResolve, hardMax));
         if (Math.abs(this.maxResolve - clamped) > 1.0E-6) {
             this.maxResolve = clamped;
+            if (this.maxResolve >= hardMax) {
+                this.growthProgress = 0.0;
+            }
             this.currentResolve = Math.min(this.currentResolve, getEffectiveMaxResolve());
+            updateVigorFlickerLock();
             this.dirty = true;
         }
     }
@@ -60,6 +65,7 @@ public class PlayerResolveData {
         if (Math.abs(this.lockedResolve - clamped) > 1.0E-6) {
             this.lockedResolve = clamped;
             this.currentResolve = Math.min(this.currentResolve, getEffectiveMaxResolve());
+            updateVigorFlickerLock();
             this.dirty = true;
         }
     }
@@ -92,7 +98,7 @@ public class PlayerResolveData {
         if (inCombatTicks <= 0) {
             dirty = true;
         }
-        inCombatTicks = COMBAT_TIMEOUT_TICKS;
+        inCombatTicks = ResolveConfig.getCombatTimeoutTicks();
     }
 
     public void tickCombat() {
@@ -112,31 +118,33 @@ public class PlayerResolveData {
             return false;
         }
         setCurrentResolve(currentResolve - amount);
-        if (countForGrowth && maxResolve < HARD_MAX_RESOLVE) {
-            double multiplier = isInCombat() ? 1.0 : OUT_OF_COMBAT_GROWTH_MULTIPLIER;
+        double hardMax = ResolveConfig.getHardMaxResolve();
+        if (countForGrowth && maxResolve < hardMax) {
+            double multiplier = isInCombat() ? 1.0 : ResolveConfig.getOutOfCombatGrowthMultiplier();
             addGrowthFromSpending(amount * multiplier);
         }
         return true;
     }
 
     private void addGrowthFromSpending(double effectiveSpent) {
+        double hardMax = ResolveConfig.getHardMaxResolve();
         growthProgress += effectiveSpent;
-        while (maxResolve < HARD_MAX_RESOLVE) {
+        while (maxResolve < hardMax) {
             double required = getGrowthCostForNextPoint();
             if (growthProgress < required) {
                 break;
             }
             growthProgress -= required;
-            maxResolve = Math.min(HARD_MAX_RESOLVE, maxResolve + 1.0);
+            maxResolve = Math.min(hardMax, maxResolve + 1.0);
             dirty = true;
         }
-        if (maxResolve >= HARD_MAX_RESOLVE) {
+        if (maxResolve >= hardMax) {
             growthProgress = 0.0;
         }
     }
 
     public double getGrowthCostForNextPoint() {
-        return 20.0 + (maxResolve - STARTING_MAX_RESOLVE) * 0.1;
+        return Math.max(1.0E-6, maxResolve * ResolveConfig.getGrowthCostMaxMultiplier());
     }
 
     public void regenerate(float healthRatio) {
@@ -144,11 +152,86 @@ public class PlayerResolveData {
         if (currentResolve >= effectiveMax) {
             return;
         }
-        double regen = isInCombat() ? COMBAT_REGEN_PER_TICK : PASSIVE_REGEN_PER_TICK;
-        if (healthRatio <= LOW_HEALTH_THRESHOLD) {
-            regen += LOW_HEALTH_BONUS_PER_TICK;
+        double percentPerSecond = isInCombat()
+                ? ResolveConfig.getCombatRegenPercentPerSecond()
+                : ResolveConfig.getPassiveRegenPercentPerSecond();
+        if (healthRatio <= ResolveConfig.getLowHealthThreshold()) {
+            percentPerSecond += ResolveConfig.getLowHealthBonusPercentPerSecond();
         }
-        setCurrentResolve(currentResolve + regen);
+        double regenPerTick = (maxResolve * (percentPerSecond / 100.0)) / 20.0;
+        setCurrentResolve(currentResolve + regenPerTick);
+    }
+
+    public void tick(float healthRatio) {
+        tickCombat();
+        updateVigorFlickerLock();
+
+        if (vigorActive && isBelowVigorShutoffThreshold()) {
+            shutOffVigorFromLowResolve();
+        }
+
+        if (vigorActive) {
+            double drainPerTick = (maxResolve * (ResolveConfig.getVigorDrainPercentPerSecond() / 100.0)) / 20.0;
+            if (!spendResolve(drainPerTick, true)) {
+                shutOffVigorFromLowResolve();
+            }
+        }
+
+        regenerate(healthRatio);
+        updateVigorFlickerLock();
+
+        if (vigorActive && isBelowVigorShutoffThreshold()) {
+            shutOffVigorFromLowResolve();
+        }
+    }
+
+    private boolean isBelowVigorShutoffThreshold() {
+        return getEffectiveMaxResolve() <= 0.0
+                || getResolvePercentage() * 100.0 < ResolveConfig.getVigorShutoffThresholdPercent();
+    }
+
+    public double getRequiredVigorActivationPercent() {
+        double activation = ResolveConfig.getVigorActivationThresholdPercent();
+        if (vigorFlickerLocked) {
+            double guard = Math.min(100.0, ResolveConfig.getVigorShutoffThresholdPercent() + ResolveConfig.getVigorFlickerGuardPoints());
+            return Math.max(activation, guard);
+        }
+        return activation;
+    }
+
+    public boolean canActivateVigor() {
+        return getEffectiveMaxResolve() > 0.0
+                && getResolvePercentage() * 100.0 + 1.0E-6 >= getRequiredVigorActivationPercent();
+    }
+
+    public boolean toggleVigor() {
+        if (vigorActive) {
+            setVigorActive(false);
+            return true;
+        }
+        if (canActivateVigor()) {
+            setVigorActive(true);
+            vigorFlickerLocked = false;
+            return true;
+        }
+        return false;
+    }
+
+    private void shutOffVigorFromLowResolve() {
+        setVigorActive(false);
+        if (!vigorFlickerLocked) {
+            vigorFlickerLocked = true;
+            dirty = true;
+        }
+    }
+
+    private void updateVigorFlickerLock() {
+        if (vigorFlickerLocked && getEffectiveMaxResolve() > 0.0) {
+            double recoveryThreshold = getRequiredVigorActivationPercent();
+            if (getResolvePercentage() * 100.0 + 1.0E-6 >= recoveryThreshold) {
+                vigorFlickerLocked = false;
+            }
+        }
     }
 
     public boolean isVigorActive() {
@@ -208,10 +291,18 @@ public class PlayerResolveData {
 
     public void deactivateAllToggles() {
         setVigorActive(false);
+        vigorFlickerLocked = false;
         setConduitActive(false);
         setAscendancyActive(false);
         setGraveyardActive(false);
         setInnerWorldActive(false);
+    }
+
+    public void onDeath() {
+        this.inCombatTicks = 0;
+        this.lockedResolve = 0.0;
+        deactivateAllToggles();
+        this.dirty = true;
     }
 
     public boolean consumeDirty() {
@@ -225,23 +316,25 @@ public class PlayerResolveData {
     }
 
     public void copyFrom(PlayerResolveData other, boolean wasDeath) {
-        this.maxResolve = other.maxResolve;
-        this.growthProgress = other.growthProgress;
+        double startingMax = ResolveConfig.getStartingMaxResolve();
+        double hardMax = ResolveConfig.getHardMaxResolve();
+        this.maxResolve = Math.max(startingMax, Math.min(other.maxResolve, hardMax));
+        this.growthProgress = this.maxResolve >= hardMax ? 0.0 : other.growthProgress;
         this.lockedResolve = wasDeath ? 0.0 : other.lockedResolve;
         this.currentResolve = Math.min(other.currentResolve, getEffectiveMaxResolve());
 
         if (wasDeath) {
-            this.inCombatTicks = 0;
-            deactivateAllToggles();
+            onDeath();
         } else {
             this.inCombatTicks = other.inCombatTicks;
             this.vigorActive = other.vigorActive;
+            this.vigorFlickerLocked = other.vigorFlickerLocked;
             this.conduitActive = other.conduitActive;
             this.ascendancyActive = other.ascendancyActive;
             this.graveyardActive = other.graveyardActive;
             this.innerWorldActive = other.innerWorldActive;
+            this.dirty = true;
         }
-        this.dirty = true;
     }
 
     public CompoundTag serializeNBT() {
@@ -252,6 +345,7 @@ public class PlayerResolveData {
         tag.putDouble("GrowthProgress", growthProgress);
         tag.putInt("InCombatTicks", inCombatTicks);
         tag.putBoolean("VigorActive", vigorActive);
+        tag.putBoolean("VigorFlickerLocked", vigorFlickerLocked);
         tag.putBoolean("ConduitActive", conduitActive);
         tag.putBoolean("AscendancyActive", ascendancyActive);
         tag.putBoolean("GraveyardActive", graveyardActive);
@@ -260,9 +354,11 @@ public class PlayerResolveData {
     }
 
     public void deserializeNBT(CompoundTag tag) {
+        double startingMax = ResolveConfig.getStartingMaxResolve();
+        double hardMax = ResolveConfig.getHardMaxResolve();
         this.maxResolve = tag.contains("MaxResolve")
-                ? Math.max(STARTING_MAX_RESOLVE, Math.min(tag.getDouble("MaxResolve"), HARD_MAX_RESOLVE))
-                : STARTING_MAX_RESOLVE;
+                ? Math.max(startingMax, Math.min(tag.getDouble("MaxResolve"), hardMax))
+                : startingMax;
         this.lockedResolve = tag.contains("LockedResolve")
                 ? Math.max(0.0, Math.min(tag.getDouble("LockedResolve"), this.maxResolve))
                 : 0.0;
@@ -272,6 +368,7 @@ public class PlayerResolveData {
         this.growthProgress = Math.max(0.0, tag.getDouble("GrowthProgress"));
         this.inCombatTicks = Math.max(0, tag.getInt("InCombatTicks"));
         this.vigorActive = tag.getBoolean("VigorActive");
+        this.vigorFlickerLocked = tag.getBoolean("VigorFlickerLocked");
         this.conduitActive = tag.getBoolean("ConduitActive");
         this.ascendancyActive = tag.getBoolean("AscendancyActive");
         this.graveyardActive = tag.getBoolean("GraveyardActive");
