@@ -1,6 +1,7 @@
 package com.resolve.resolve.client;
 
 import com.resolve.resolve.ResolveMod;
+import com.resolve.resolve.config.ResolveConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraftforge.api.distmarker.Dist;
@@ -70,6 +71,11 @@ public class ResolveHudOverlay {
         if (ClientResolveState.isVigorActive()) {
             label = label + " [Vigor]";
         }
+        label = label + String.format(" [Impact %d/%d | %d/%d]",
+                ClientResolveState.getActiveImpactRings(),
+                ClientResolveState.getImpactRings(),
+                ClientResolveState.getImpactHitProgress(),
+                ResolveConfig.getImpactHitsPerRing());
         guiGraphics.drawString(mc.font, label, x, y - 11, COLOR_TEXT, true);
     }
 }

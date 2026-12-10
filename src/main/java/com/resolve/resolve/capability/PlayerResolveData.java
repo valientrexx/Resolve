@@ -9,6 +9,9 @@ public class PlayerResolveData {
     private double lockedResolve = 0.0;
     private double growthProgress = 0.0;
     private int inCombatTicks = 0;
+    private int impactRings = 0;
+    private int impactHitProgress = 0;
+    private int impactInactiveRingMask = 0;
 
     private boolean vigorActive = false;
     private boolean vigorFlickerLocked = false;
@@ -33,6 +36,7 @@ public class PlayerResolveData {
         if (Math.abs(this.currentResolve - clamped) > 1.0E-6) {
             this.currentResolve = clamped;
             updateVigorFlickerLock();
+            updateImpactRingLocks();
             this.dirty = true;
         }
     }
@@ -52,6 +56,7 @@ public class PlayerResolveData {
             }
             this.currentResolve = Math.min(this.currentResolve, getEffectiveMaxResolve());
             updateVigorFlickerLock();
+            updateImpactRingLocks();
             this.dirty = true;
         }
     }
@@ -66,6 +71,7 @@ public class PlayerResolveData {
             this.lockedResolve = clamped;
             this.currentResolve = Math.min(this.currentResolve, getEffectiveMaxResolve());
             updateVigorFlickerLock();
+            updateImpactRingLocks();
             this.dirty = true;
         }
     }
@@ -108,6 +114,77 @@ public class PlayerResolveData {
                 dirty = true;
             }
         }
+    }
+
+    public int getImpactRings() {
+        return Math.min(impactRings, ResolveConfig.getImpactMaxRings());
+    }
+
+    public int getImpactHitProgress() {
+        return impactHitProgress;
+    }
+
+    public int getActiveImpactRings() {
+        updateImpactRingLocks();
+        double resolvePercent = getResolvePercentage() * 100.0;
+        int activeRings = 0;
+        for (int ring = 1; ring <= getImpactRings(); ring++) {
+            int ringBit = 1 << (ring - 1);
+            if ((impactInactiveRingMask & ringBit) != 0
+                    || resolvePercent + 1.0E-6 < ResolveConfig.getImpactRingThresholdPercent(ring)) {
+                break;
+            }
+            activeRings++;
+        }
+        return activeRings;
+    }
+
+    private void updateImpactRingLocks() {
+        double resolvePercent = getResolvePercentage() * 100.0;
+        double recoveryGuard = ResolveConfig.getImpactFlickerGuardPoints();
+        boolean changed = false;
+        for (int ring = 1; ring <= getImpactRings(); ring++) {
+            int ringBit = 1 << (ring - 1);
+            boolean locked = (impactInactiveRingMask & ringBit) != 0;
+            double threshold = ResolveConfig.getImpactRingThresholdPercent(ring);
+            if (locked && resolvePercent + 1.0E-6 >= Math.min(100.0, threshold + recoveryGuard)) {
+                impactInactiveRingMask &= ~ringBit;
+                changed = true;
+            } else if (!locked && resolvePercent + 1.0E-6 < threshold) {
+                impactInactiveRingMask |= ringBit;
+                changed = true;
+            }
+        }
+        if (changed) {
+            dirty = true;
+        }
+    }
+
+    public void recordImpactHostileHit() {
+        if (impactRings >= ResolveConfig.getImpactMaxRings()) {
+            return;
+        }
+        impactHitProgress++;
+        int hitsPerRing = ResolveConfig.getImpactHitsPerRing();
+        if (impactHitProgress >= hitsPerRing) {
+            impactHitProgress -= hitsPerRing;
+            impactRings++;
+            updateImpactRingLocks();
+        }
+        dirty = true;
+    }
+
+    /** Spends Resolve and returns the Impact multiplier, or 1 when no ring can be used. */
+    public double applyImpactToAttack() {
+        int activeRings = getActiveImpactRings();
+        if (activeRings <= 0) {
+            return 1.0;
+        }
+        double cost = maxResolve * ResolveConfig.getImpactCostPercentPerRing() / 100.0 * activeRings;
+        if (!spendResolve(cost, true)) {
+            return 1.0;
+        }
+        return ResolveConfig.getImpactMultiplier(activeRings);
     }
 
     public boolean spendResolve(double amount, boolean countForGrowth) {
@@ -322,6 +399,9 @@ public class PlayerResolveData {
         this.growthProgress = this.maxResolve >= hardMax ? 0.0 : other.growthProgress;
         this.lockedResolve = wasDeath ? 0.0 : other.lockedResolve;
         this.currentResolve = Math.min(other.currentResolve, getEffectiveMaxResolve());
+        this.impactRings = Math.min(other.impactRings, ResolveConfig.getImpactMaxRings());
+        this.impactHitProgress = other.impactHitProgress;
+        this.impactInactiveRingMask = other.impactInactiveRingMask & ((1 << impactRings) - 1);
 
         if (wasDeath) {
             onDeath();
@@ -333,8 +413,9 @@ public class PlayerResolveData {
             this.ascendancyActive = other.ascendancyActive;
             this.graveyardActive = other.graveyardActive;
             this.innerWorldActive = other.innerWorldActive;
-            this.dirty = true;
         }
+        updateImpactRingLocks();
+        this.dirty = true;
     }
 
     public CompoundTag serializeNBT() {
@@ -344,6 +425,9 @@ public class PlayerResolveData {
         tag.putDouble("LockedResolve", lockedResolve);
         tag.putDouble("GrowthProgress", growthProgress);
         tag.putInt("InCombatTicks", inCombatTicks);
+        tag.putInt("ImpactRings", impactRings);
+        tag.putInt("ImpactHitProgress", impactHitProgress);
+        tag.putInt("ImpactInactiveRingMask", impactInactiveRingMask);
         tag.putBoolean("VigorActive", vigorActive);
         tag.putBoolean("VigorFlickerLocked", vigorFlickerLocked);
         tag.putBoolean("ConduitActive", conduitActive);
@@ -367,6 +451,9 @@ public class PlayerResolveData {
                 : getEffectiveMaxResolve();
         this.growthProgress = Math.max(0.0, tag.getDouble("GrowthProgress"));
         this.inCombatTicks = Math.max(0, tag.getInt("InCombatTicks"));
+        this.impactRings = Math.max(0, Math.min(tag.getInt("ImpactRings"), ResolveConfig.getImpactMaxRings()));
+        this.impactHitProgress = Math.max(0, Math.min(tag.getInt("ImpactHitProgress"), ResolveConfig.getImpactHitsPerRing() - 1));
+        this.impactInactiveRingMask = tag.getInt("ImpactInactiveRingMask") & ((1 << impactRings) - 1);
         this.vigorActive = tag.getBoolean("VigorActive");
         this.vigorFlickerLocked = tag.getBoolean("VigorFlickerLocked");
         this.conduitActive = tag.getBoolean("ConduitActive");
@@ -374,5 +461,6 @@ public class PlayerResolveData {
         this.graveyardActive = tag.getBoolean("GraveyardActive");
         this.innerWorldActive = tag.getBoolean("InnerWorldActive");
         this.dirty = true;
+        updateImpactRingLocks();
     }
 }

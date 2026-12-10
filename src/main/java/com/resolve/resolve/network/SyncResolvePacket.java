@@ -17,6 +17,9 @@ public class SyncResolvePacket {
     private final boolean ascendancyActive;
     private final boolean graveyardActive;
     private final boolean innerWorldActive;
+    private final int impactRings;
+    private final int activeImpactRings;
+    private final int impactHitProgress;
 
     public SyncResolvePacket(PlayerResolveData data) {
         this.currentResolve = data.getCurrentResolve();
@@ -28,11 +31,15 @@ public class SyncResolvePacket {
         this.ascendancyActive = data.isAscendancyActive();
         this.graveyardActive = data.isGraveyardActive();
         this.innerWorldActive = data.isInnerWorldActive();
+        this.impactRings = data.getImpactRings();
+        this.activeImpactRings = data.getActiveImpactRings();
+        this.impactHitProgress = data.getImpactHitProgress();
     }
 
     private SyncResolvePacket(double currentResolve, double maxResolve, double lockedResolve,
                               boolean inCombat, boolean vigorActive, boolean conduitActive,
-                              boolean ascendancyActive, boolean graveyardActive, boolean innerWorldActive) {
+                              boolean ascendancyActive, boolean graveyardActive, boolean innerWorldActive,
+                              int impactRings, int activeImpactRings, int impactHitProgress) {
         this.currentResolve = currentResolve;
         this.maxResolve = maxResolve;
         this.lockedResolve = lockedResolve;
@@ -42,6 +49,9 @@ public class SyncResolvePacket {
         this.ascendancyActive = ascendancyActive;
         this.graveyardActive = graveyardActive;
         this.innerWorldActive = innerWorldActive;
+        this.impactRings = impactRings;
+        this.activeImpactRings = activeImpactRings;
+        this.impactHitProgress = impactHitProgress;
     }
 
     public static void encode(SyncResolvePacket msg, FriendlyByteBuf buf) {
@@ -54,6 +64,9 @@ public class SyncResolvePacket {
         buf.writeBoolean(msg.ascendancyActive);
         buf.writeBoolean(msg.graveyardActive);
         buf.writeBoolean(msg.innerWorldActive);
+        buf.writeInt(msg.impactRings);
+        buf.writeInt(msg.activeImpactRings);
+        buf.writeInt(msg.impactHitProgress);
     }
 
     public static SyncResolvePacket decode(FriendlyByteBuf buf) {
@@ -66,7 +79,10 @@ public class SyncResolvePacket {
                 buf.readBoolean(),
                 buf.readBoolean(),
                 buf.readBoolean(),
-                buf.readBoolean()
+                buf.readBoolean(),
+                buf.readInt(),
+                buf.readInt(),
+                buf.readInt()
         );
     }
 
@@ -81,7 +97,10 @@ public class SyncResolvePacket {
                 msg.conduitActive,
                 msg.ascendancyActive,
                 msg.graveyardActive,
-                msg.innerWorldActive
+                msg.innerWorldActive,
+                msg.impactRings,
+                msg.activeImpactRings,
+                msg.impactHitProgress
         ));
         ctx.setPacketHandled(true);
     }

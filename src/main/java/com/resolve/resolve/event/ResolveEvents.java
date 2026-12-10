@@ -134,9 +134,24 @@ public class ResolveEvents {
         if (attacker instanceof ServerPlayer serverPlayer
                 && target != serverPlayer
                 && event.getAmount() > 0.0F
-                && !target.isInvulnerableTo(event.getSource())
-                && isHostileToPlayer(target, serverPlayer)) {
-            serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(PlayerResolveData::triggerCombat);
+                && !target.isInvulnerableTo(event.getSource())) {
+            serverPlayer.getCapability(PlayerResolveProvider.RESOLVE_DATA).ifPresent(data -> {
+                boolean hostileTarget = isHostileToPlayer(target, serverPlayer);
+                if (hostileTarget) {
+                    data.triggerCombat();
+                }
+
+                if (event.getSource().getDirectEntity() == serverPlayer) {
+                    double impactMultiplier = data.applyImpactToAttack();
+                    if (impactMultiplier > 1.0) {
+                        event.setAmount(event.getAmount() * (float) impactMultiplier);
+                    }
+                }
+
+                if (hostileTarget) {
+                    data.recordImpactHostileHit();
+                }
+            });
         }
     }
 
