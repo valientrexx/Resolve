@@ -1,4 +1,3 @@
-
 .gradle/
 build/
 run/
@@ -7,3 +6,4 @@ out/
 *.iml
 .vscode/
 bin/
+Resolve_Mod_Design_Notes_v4.md
