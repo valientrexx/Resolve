@@ -26,6 +26,21 @@ public final class ResolveConfig {
     private static final ForgeConfigSpec.DoubleValue MAX_MOVEMENT_SPEED_CAP_PERCENT;
     private static final ForgeConfigSpec.DoubleValue MAX_OFFENSE_BONUS_CAP_PERCENT;
 
+    private static final ForgeConfigSpec.IntValue IMPACT_MAX_RINGS;
+    private static final ForgeConfigSpec.IntValue IMPACT_HITS_PER_RING;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_COST_PERCENT_PER_RING;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_FLICKER_GUARD_POINTS;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_1_THRESHOLD_PERCENT;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_2_THRESHOLD_PERCENT;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_3_THRESHOLD_PERCENT;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_4_THRESHOLD_PERCENT;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_5_THRESHOLD_PERCENT;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_1_MULTIPLIER;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_2_MULTIPLIER;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_3_MULTIPLIER;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_4_MULTIPLIER;
+    private static final ForgeConfigSpec.DoubleValue IMPACT_RING_5_MULTIPLIER;
+
     static {
         ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
 
@@ -113,6 +128,66 @@ public final class ResolveConfig {
 
         builder.pop();
 
+        builder.push("impact");
+
+        IMPACT_MAX_RINGS = builder
+                .comment("Maximum number of Impact rings a player can earn.")
+                .defineInRange("maxRings", 5, 1, 5);
+
+        IMPACT_HITS_PER_RING = builder
+                .comment("Hostile combat hits required to build one Impact ring.")
+                .defineInRange("hitsPerRing", 10, 1, 1000);
+
+        IMPACT_COST_PERCENT_PER_RING = builder
+                .comment("Resolve spent per enhanced attack as a percentage of current max Resolve per active ring.")
+                .defineInRange("costPercentPerRing", 0.5, 0.0, 100.0);
+
+        IMPACT_FLICKER_GUARD_POINTS = builder
+                .comment("Extra percentage points above a ring threshold required to restore that ring after it drops below threshold.")
+                .defineInRange("flickerGuardPoints", 5.0, 0.0, 100.0);
+
+        IMPACT_RING_1_THRESHOLD_PERCENT = builder
+                .comment("Minimum Resolve percentage for Impact ring 1.")
+                .defineInRange("ring1ThresholdPercent", 50.0, 0.0, 100.0);
+
+        IMPACT_RING_2_THRESHOLD_PERCENT = builder
+                .comment("Minimum Resolve percentage for Impact ring 2.")
+                .defineInRange("ring2ThresholdPercent", 62.5, 0.0, 100.0);
+
+        IMPACT_RING_3_THRESHOLD_PERCENT = builder
+                .comment("Minimum Resolve percentage for Impact ring 3.")
+                .defineInRange("ring3ThresholdPercent", 75.0, 0.0, 100.0);
+
+        IMPACT_RING_4_THRESHOLD_PERCENT = builder
+                .comment("Minimum Resolve percentage for Impact ring 4.")
+                .defineInRange("ring4ThresholdPercent", 85.0, 0.0, 100.0);
+
+        IMPACT_RING_5_THRESHOLD_PERCENT = builder
+                .comment("Minimum Resolve percentage for Impact ring 5.")
+                .defineInRange("ring5ThresholdPercent", 95.0, 0.0, 100.0);
+
+        IMPACT_RING_1_MULTIPLIER = builder
+                .comment("Damage multiplier for 1 active Impact ring.")
+                .defineInRange("ring1Multiplier", 1.3, 1.0, 100.0);
+
+        IMPACT_RING_2_MULTIPLIER = builder
+                .comment("Damage multiplier for 2 active Impact rings.")
+                .defineInRange("ring2Multiplier", 1.7, 1.0, 100.0);
+
+        IMPACT_RING_3_MULTIPLIER = builder
+                .comment("Damage multiplier for 3 active Impact rings.")
+                .defineInRange("ring3Multiplier", 2.2, 1.0, 100.0);
+
+        IMPACT_RING_4_MULTIPLIER = builder
+                .comment("Damage multiplier for 4 active Impact rings.")
+                .defineInRange("ring4Multiplier", 3.0, 1.0, 100.0);
+
+        IMPACT_RING_5_MULTIPLIER = builder
+                .comment("Damage multiplier for 5 active Impact rings.")
+                .defineInRange("ring5Multiplier", 4.0, 1.0, 100.0);
+
+        builder.pop();
+
         SPEC = builder.build();
     }
 
@@ -120,6 +195,10 @@ public final class ResolveConfig {
     }
 
     private static double getDouble(ForgeConfigSpec.DoubleValue value, double fallback) {
+        return SPEC.isLoaded() ? value.get() : fallback;
+    }
+
+    private static int getInt(ForgeConfigSpec.IntValue value, int fallback) {
         return SPEC.isLoaded() ? value.get() : fallback;
     }
 
@@ -193,5 +272,43 @@ public final class ResolveConfig {
 
     public static double getMaxOffenseBonusCap() {
         return getDouble(MAX_OFFENSE_BONUS_CAP_PERCENT, 100.0) / 100.0;
+    }
+
+    public static int getImpactMaxRings() {
+        return getInt(IMPACT_MAX_RINGS, 5);
+    }
+
+    public static int getImpactHitsPerRing() {
+        return getInt(IMPACT_HITS_PER_RING, 10);
+    }
+
+    public static double getImpactCostPercentPerRing() {
+        return getDouble(IMPACT_COST_PERCENT_PER_RING, 0.5);
+    }
+
+    public static double getImpactFlickerGuardPoints() {
+        return getDouble(IMPACT_FLICKER_GUARD_POINTS, 5.0);
+    }
+
+    public static double getImpactRingThresholdPercent(int ringIndex) {
+        return switch (ringIndex) {
+            case 1 -> getDouble(IMPACT_RING_1_THRESHOLD_PERCENT, 50.0);
+            case 2 -> getDouble(IMPACT_RING_2_THRESHOLD_PERCENT, 62.5);
+            case 3 -> getDouble(IMPACT_RING_3_THRESHOLD_PERCENT, 75.0);
+            case 4 -> getDouble(IMPACT_RING_4_THRESHOLD_PERCENT, 85.0);
+            case 5 -> getDouble(IMPACT_RING_5_THRESHOLD_PERCENT, 95.0);
+            default -> 100.0;
+        };
+    }
+
+    public static double getImpactMultiplier(int activeRings) {
+        return switch (activeRings) {
+            case 1 -> getDouble(IMPACT_RING_1_MULTIPLIER, 1.3);
+            case 2 -> getDouble(IMPACT_RING_2_MULTIPLIER, 1.7);
+            case 3 -> getDouble(IMPACT_RING_3_MULTIPLIER, 2.2);
+            case 4 -> getDouble(IMPACT_RING_4_MULTIPLIER, 3.0);
+            case 5 -> getDouble(IMPACT_RING_5_MULTIPLIER, 4.0);
+            default -> 1.0;
+        };
     }
 }
